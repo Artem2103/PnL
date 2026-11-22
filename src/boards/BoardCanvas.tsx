@@ -670,6 +670,14 @@ const Strokes = memo(function Strokes({ strokes }: { strokes: Stroke[] }) {
   );
 });
 
+/**
+ * Picture URLs this tab has finished downloading. `pickSource` prefers them, so
+ * a zoom change swaps a card to another copy only when the one it has is too
+ * small. A URL that loaded once is in the HTTP cache too (a year's max-age),
+ * so a reload costs nothing either.
+ */
+const downloaded = new Set<string>();
+
 /** Re-rendered only when the board or the copy width changes, never by panning. */
 const Positions = memo(function Positions({ items, resolution }: { items: PlacedPosition[]; resolution: number }) {
   return (
@@ -685,13 +693,14 @@ const Positions = memo(function Positions({ items, resolution }: { items: Placed
             style={{ left: item.x, top: item.y, width: item.w, height: item.h }}
           >
             <img
-              src={pickSource(frame, resolution)}
+              src={pickSource(frame, resolution, downloaded)}
               alt={`${item.category.name} ${item.number}`}
               width={frame.w}
               height={frame.h}
               draggable={false}
               loading="lazy"
               decoding="async"
+              onLoad={(event) => downloaded.add(event.currentTarget.getAttribute('src') ?? '')}
             />
           </div>
         );

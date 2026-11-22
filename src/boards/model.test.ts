@@ -114,6 +114,19 @@ describe('canvas copies', () => {
     expect(pickSource(frame, Infinity)).toBe('full');
   });
 
+  it('keeps a copy already downloaded when it is wide enough, instead of fetching a narrower one', () => {
+    expect(pickSource(frame, IMAGE_WIDTH, new Set(['w756']))).toBe('w756');
+    expect(pickSource(frame, 756, new Set(['w567']))).toBe('w756');
+    expect(pickSource(frame, IMAGE_WIDTH, new Set(['w567', 'w1134']))).toBe('w567');
+    expect(pickSource(frame, IMAGE_WIDTH, new Set())).toBe(`w${IMAGE_WIDTH}`);
+  });
+
+  it('takes a reused copy as the thumbnail at its own width (rows saved since 2026-11-23)', () => {
+    const now: Frame = { ...frame, thumb: `w${IMAGE_WIDTH}`, thumbWidth: IMAGE_WIDTH };
+    expect(pickSource(now, 756)).toBe('w756');
+    expect(pickSource(now, IMAGE_WIDTH)).toBe(`w${IMAGE_WIDTH}`);
+  });
+
   it('uses the old 1000 px copy, then the original, for pictures saved before the copies', () => {
     const old: Frame = { thumb: 'thumb', full: 'full', w: 3362, h: 1990, thumbWidth: 1000 };
     expect(pickSource(old, 756)).toBe('thumb');

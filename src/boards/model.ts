@@ -74,14 +74,24 @@ export function resolutionFor(zoom: number, pixelRatio: number): number {
   return SIZE_WIDTHS.find((w) => w + 0.5 >= need) ?? Infinity;
 }
 
-/** The narrowest file at least `resolution` wide; the original when nothing smaller is. */
-export function pickSource(frame: Frame, resolution: number): string {
+/**
+ * The narrowest file at least `resolution` wide; the original when nothing smaller is.
+ *
+ * `have` lists URLs already downloaded in this tab. When one of them is wide
+ * enough it wins over a narrower file not yet fetched, so zooming out (or back
+ * in after zooming out) never downloads a second copy of a picture already
+ * held: every download is Supabase egress. The browser shrinks it a little
+ * softer than an exact copy would look, which is the price.
+ */
+export function pickSource(frame: Frame, resolution: number, have?: ReadonlySet<string>): string {
   const options = [
     ...(frame.sizes ?? []),
     ...(frame.thumbWidth ? [{ w: frame.thumbWidth, url: frame.thumb }] : []),
     { w: frame.w, url: frame.full },
   ].sort((a, b) => a.w - b.w);
-  return (options.find((o) => o.w >= resolution) ?? options[options.length - 1]!).url;
+  const enough = options.filter((o) => o.w >= resolution);
+  const held = have ? enough.find((o) => have.has(o.url)) : undefined;
+  return (held ?? enough[0] ?? options[options.length - 1]!).url;
 }
 
 /** Between columns: generous, so each column reads as its own category. */

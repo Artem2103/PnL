@@ -6,18 +6,21 @@
  * enforces both.
  *
  * The image bytes live in storage. A position row holds only, per timeframe, the
- * path of the original screenshot, the path of its canvas thumbnail and the
- * original's pixel size.
+ * path of the original screenshot, the path of its canvas thumbnail, the canvas
+ * copies and the original's pixel size.
+ *
+ * Since 2026-11-23 no separate thumbnail file is uploaded: `thumb` points at the
+ * narrowest canvas copy (or the original when there is none). Rows saved before
+ * then still name their own `-thumb.webp` file, which keeps working.
  */
 
-import { normalizeImage } from '../lib/images';
 import { isSupabaseConfigured, requireSupabase } from '../lib/supabase';
 import { isNotInstalled } from '../community/repository';
 import { SIZE_WIDTHS, TIMEFRAMES, type Category, type Frame, type Position, type Timeframe } from './model';
 import { sizedCopies } from './resample';
 
 const BUCKET = 'boards';
-/** Wide enough for a 380 px column on a 2× screen at a little over 1:1 zoom. */
+/** The long edge of the separate thumbnails rows saved before 2026-11-23 have. New rows don't get one. */
 export const THUMB_EDGE = 1000;
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
 export const BOARD_ACCEPT = ACCEPTED.join(',');
@@ -122,12 +125,21 @@ export function toBoard(raw: RawCategory[]): Category[] {
         for (const tf of TIMEFRAMES) {
           const s = p.frames[tf];
           if (s) {
+            const copy = s.sizes?.find((z) => z.path === s.thumb);
+            // A dedicated thumbnail (rows saved before 2026-11-23) is THUMB_EDGE on the long
+            // edge. Newer rows reuse a canvas copy (its own width) or the original (no width:
+            // `pickSource` already offers the original).
+            const thumbWidth = copy
+              ? copy.w
+              : s.thumb === s.path
+                ? undefined
+                : Math.round(s.w * Math.min(1, THUMB_EDGE / Math.max(s.w, s.h)));
             frames[tf] = {
               thumb: publicUrl(s.thumb),
               full: publicUrl(s.path),
               w: s.w,
               h: s.h,
-              thumbWidth: Math.round(s.w * Math.min(1, THUMB_EDGE / Math.max(s.w, s.h))),
+              ...(thumbWidth ? { thumbWidth } : {}),
               sizes: (s.sizes ?? []).map((z) => ({ w: z.w, url: publicUrl(z.path) })).sort((a, b) => a.w - b.w),
             } satisfies Frame;
           }
@@ -211,7 +223,8 @@ export async function swapOrder(
 }
 
 function filesOf(frame: StoredFrame): string[] {
-  return [frame.path, frame.thumb, ...(frame.sizes ?? []).map((z) => z.path)];
+  // `thumb` may be one of the copies or the original itself; name each file once.
+  return [...new Set([frame.path, frame.thumb, ...(frame.sizes ?? []).map((z) => z.path)])];
 }
 
 function pathsOf(position: RawPosition): string[] {
@@ -278,19 +291,22 @@ function extensionFor(type: string): string {
 
 /**
  * Puts a screenshot in a timeframe slot, replacing whatever was there. The
- * original is stored byte for byte; only the canvas copy is resized.
+ * original is stored byte for byte (the viewer shows it); the canvas copies are
+ * compressed WebP (see `resample.ts`), each stored under the extension and
+ * content type of the bytes actually encoded. No separate thumbnail: the
+ * narrowest copy serves as one.
  */
 export async function setFrame(position: RawPosition, tf: Timeframe, file: File, source?: string | null): Promise<void> {
   if (!ACCEPTED.includes(file.type)) throw new Error('Use a PNG, JPEG or WebP screenshot.');
   const db = requireSupabase();
   const { w, h } = await pixelSize(file);
-  const [thumb, copies] = await Promise.all([normalizeImage(file, THUMB_EDGE), sizedCopies(file, SIZE_WIDTHS)]);
+  const copies = await sizedCopies(file, SIZE_WIDTHS);
   const base = `${position.id}/${tf}-${Date.now().toString(36)}`;
   const sizes = copies.map((c) => ({ w: c.w, h: c.h, path: `${base}-w${c.w}.${extensionFor(c.blob.type)}`, blob: c.blob }));
   const link = source ? cleanLink(source) : null;
   const stored: StoredFrame = {
     path: `${base}.${extensionFor(file.type)}`,
-    thumb: `${base}-thumb.webp`,
+    thumb: sizes[0]?.path ?? `${base}.${extensionFor(file.type)}`,
     w,
     h,
     ...(link ? { source: link } : {}),
@@ -300,7 +316,6 @@ export async function setFrame(position: RawPosition, tf: Timeframe, file: File,
   const bucket = db.storage.from(BUCKET);
   const up = await Promise.all([
     bucket.upload(stored.path, file, { contentType: file.type, cacheControl: '31536000', upsert: false }),
-    bucket.upload(stored.thumb, thumb.blob, { contentType: thumb.blob.type || 'image/webp', cacheControl: '31536000', upsert: false }),
     ...sizes.map((z) => bucket.upload(z.path, z.blob, { contentType: z.blob.type, cacheControl: '31536000', upsert: false })),
   ]);
   const upError = up.find((r) => r.error)?.error;

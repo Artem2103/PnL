@@ -76,6 +76,7 @@ file easier to read:
 | 2026-11-21 | **code**: Boards behind an **MM password**: typed right once, the account is an MM member for good. **Needs the SQL run and a password set** | see **Start here (2026-11-21)** |
 | 2026-11-21 (b) | **code**: the Cards page handle is locked to the account's registered @handle | see **Start here (2026-11-21 b)** |
 | 2026-11-22 | **code**: Supabase Cached Egress over the limit — Boards viewer stopped downloading originals nobody looks at | see **Start here (2026-11-22)** |
+| 2026-11-23 | **code**: Cached Egress, second pass: board copies are real compressed WebP, no duplicate thumbnail upload, zooming stops re-downloading pictures | see **Start here (2026-11-23)** |
 
 Everything up to 2026-09-16 is on `main` and deployed. Most of what follows about the render loop and the recorder is
 new in the first pass; **Authentication** and **Persistence** cover the second, **Colour, ink and
@@ -83,6 +84,82 @@ the two picture slots** the third, and **Local mode** and **The scroll trap in t
 the fourth.
 
 ---
+
+## Start here (2026-11-23) — Cached Egress, second pass (board uploads and zoom)
+
+Not committed. Usage was 5.449 / 5 GB.
+
+### Where the code is
+
+| what | file |
+|---|---|
+| a pasted TradingView / FX Replay link becomes a File | `src/boards/links.ts` (`chartImageUrl`, `fetchChartImage`), FX Replay through `api/chart-image.ts` |
+| upload to the `boards` bucket | `src/boards/repository.ts` → `setFrame` |
+| the canvas copies (`-w378`, `-w473`, `-w567`, `-w756`, `-w1134`) | `src/boards/resample.ts` → `sizedCopies` |
+| board cards | `src/boards/BoardCanvas.tsx` → `Positions` (`<img>` with `pickSource`) |
+| which file a card shows | `src/boards/model.ts` → `pickSource` |
+| multi-timeframe viewer | `src/boards/PositionViewer.tsx` (shows the original, `frame.full`) |
+| admin slot preview | `src/boards/AdminPanel.tsx` (`thumbUrl`) |
+
+### Root causes found
+
+1. **The `-thumb.webp` that was really a PNG.** `setFrame` made the thumbnail with
+   `normalizeImage` (`src/lib/images.ts`), which asks the canvas for `image/webp`. **Safari can't
+   write WebP from a canvas** and silently returns a PNG. The code then saved those PNG bytes under
+   a hard-coded `-thumb.webp` name with `contentType: blob.type` (`image/png`). That's the
+   109 KB "webp" next to the 123 KB original. The admin who pasted it was almost certainly on Safari
+   (Mac or iPhone). In Safari the canvas copies came out as PNG too. Those were at least named `.png`.
+2. **The thumbnail was a redundant file.** On the board, `pickSource` always prefers the exact-width
+   copies, so a new row's 1000 px thumbnail was never shown. Only the small admin preview used it.
+   It was one extra upload per timeframe, nearly as large as the original.
+3. **The copies were encoded at WebP quality 1** (near-lossless). For charts that is often *larger*
+   than the PNG original, so the board downloaded bigger files than it needed.
+4. **Zooming re-downloaded every card.** The mouse wheel zooms. Each time the zoom settled in a new
+   band, `resolution` changed, every card's `src` switched to another copy width, and the browser
+   fetched it. Up to six files per picture over one zoom in and out, for every member. This is the
+   "re-downloads on scroll".
+
+### Checked and *not* a cause
+
+- **Cache busting:** none. URLs come from `getPublicUrl` with no query string and no timestamp
+  (the `Date.now()` in the path is fixed at upload). Nothing uses `fetch(..., {cache: 'no-store'})`.
+  There's no Next.js `<Image>` or image proxy (this is Vite). Cards are keyed by position id, so they
+  don't remount. With `max-age=31536000` a reload at the same zoom reuses the disk cache. **If the
+  Network tab still shows real downloads on a plain reload, look at whether "Disable cache" is ticked
+  in DevTools.** In the Size column, served-from-cache rows read "(disk cache)" / "(memory cache)".
+- **Lazy loading:** board cards already had `loading="lazy"` and `decoding="async"`. `.bd-canvas`
+  is `overflow: hidden`, so cards outside it are clipped and don't load until they're panned in.
+  When the board is zoomed right out, every card is on screen and loads (at the smallest copy).
+- Note: Cached Egress counts *every* browser's first download (each member and device), not just
+  repeats. Fewer bytes per file is the main lever, not caching.
+
+### Changes
+
+- `resample.ts`: copies are WebP at **quality 0.82** (`COPY_QUALITY`). A copy that comes out no
+  smaller in bytes than the original is skipped, and the original serves that width instead. This
+  mainly catches Safari's PNG fallback at the wider widths. Each file still gets its extension and
+  `contentType` from the bytes actually encoded, so a Safari PNG is named `.png`, never `.webp`.
+- `repository.ts` `setFrame`: **no separate thumbnail upload.** `thumb` now names the narrowest
+  copy, or the original when there are no copies. `toBoard` works out `thumbWidth` for all three row
+  shapes (old dedicated thumb, reused copy, original). `filesOf` de-duplicates, so deleting doesn't
+  name the same file twice. Old rows and files are untouched and still load.
+- `model.ts` `pickSource(frame, resolution, have?)` + `BoardCanvas.tsx`: cards remember which URLs
+  this tab has downloaded. On a zoom change a card keeps a downloaded copy when it is wide enough, and
+  only fetches a wider one when zooming in needs it. Zooming out after zooming in costs nothing. The
+  trade-off is that a card the browser shrinks looks a little softer than an exact copy.
+- Tests added in `model.test.ts`. Typecheck, the 29 board tests and `npm run build` pass.
+
+### Not done (decide by eye first)
+
+- **The original is still stored and shown byte for byte** in the viewer. That's still the largest
+  single download per trade. The next lever: a full-width WebP at ~0.85 for the viewer, which needs
+  a backfill and a sharpness check on thin wicks and price labels. WebP's colour subsampling softens
+  1 px red/green lines. Check 0.82 on the board copies the same way, and raise `COPY_QUALITY` if
+  wicks look smudged.
+- **Real WebP from Safari** would need a WASM encoder (e.g. `@jsquash/webp`). Not added. Until then,
+  paste links from Chrome/Edge/Firefox to get the small files.
+- Existing files are not re-encoded or deleted. `fillMissingSizes` only fills rows that have no copies.
+- Not verified in a browser (the board is behind the MM password).
 
 ## Start here (2026-11-22) — Cached Egress over the Supabase limit
 
