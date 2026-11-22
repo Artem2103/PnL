@@ -87,7 +87,7 @@ the fourth.
 
 ## Start here (2026-11-23) — Cached Egress, second pass (board uploads and zoom)
 
-Not committed. Usage was 5.449 / 5 GB.
+Commit `6597ac0`, pushed to `main`. Usage was 5.449 / 5 GB.
 
 ### Where the code is
 
