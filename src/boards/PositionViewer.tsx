@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { DrawTools } from './DrawTools';
 import { INK_STEP, INK_TAU, strokeId, strokePath, type InkTool, type Stroke } from './drawing';
-import { TIMEFRAMES, TIMEFRAME_LABEL, pickTimeframe, type PlacedPosition, type Timeframe } from './model';
+import { directImageUrl } from '../lib/storageUrl';
+import { TIMEFRAMES, TIMEFRAME_LABEL, pickTimeframe, viewerSource, type PlacedPosition, type Timeframe } from './model';
 
 /**
  * One trade, large. The canvas stays behind it, darkened and blurred. The
@@ -59,7 +60,8 @@ export function PositionViewer({ items, index, onIndex, onClose, peek, drawing, 
   // Opening always starts on 15M (the viewer mounts fresh each time); moving to
   // a neighbour keeps the chosen timeframe where that trade has it.
 
-  // The originals are full-size screenshots and every download is Supabase
+  // The originals are full-size screenshots. Pictures pasted from TradingView
+  // come from TradingView's host (see `viewerSource`); the rest are Supabase
   // egress, so only what is likely to be looked at next is fetched: the
   // neighbours' picture at the timeframe they would open on. Another timeframe
   // of the open trade loads when it is picked.
@@ -68,7 +70,7 @@ export function PositionViewer({ items, index, onIndex, onClose, peek, drawing, 
       const p = items[i]?.position;
       const t = p ? pickTimeframe(p, wanted) : null;
       const f = p && t ? p.frames[t] : undefined;
-      if (f) preload(f.full);
+      if (f) preload(viewerSource(f));
     }
   }, [index, items, wanted]);
 
@@ -275,12 +277,21 @@ export function PositionViewer({ items, index, onIndex, onClose, peek, drawing, 
             return (
               <img
                 key={t}
-                src={f.full}
+                src={viewerSource(f)}
                 alt={`${name} · ${TIMEFRAME_LABEL[t]}`}
                 className={t === showing ? 'is-shown' : undefined}
                 draggable={false}
                 decoding="async"
                 onLoad={() => markReady(t)}
+                // TradingView's copy gone or blocked: fall back to ours (through the CDN),
+                // and if that fails too, straight from Supabase. React leaves the swapped
+                // src alone, since the prop itself doesn't change.
+                onError={(event) => {
+                  const img = event.currentTarget;
+                  const now = img.getAttribute('src') ?? '';
+                  const next = now === f.full ? directImageUrl(now) : f.full;
+                  if (next && next !== now) img.src = next;
+                }}
               />
             );
           })}

@@ -17,6 +17,12 @@ export interface Frame {
   readonly thumb: string;
   /** The original screenshot, untouched, for the viewer. */
   readonly full: string;
+  /**
+   * The same original on TradingView's own image host, when the picture came from a
+   * TradingView snapshot link. The viewer shows this one (zero Supabase egress) and
+   * falls back to `full` if it fails to load.
+   */
+  readonly remote?: string;
   /** Pixel size of the original. Only the ratio is used on screen. */
   readonly w: number;
   readonly h: number;
@@ -50,6 +56,11 @@ export function pickTimeframe(position: Position, wanted: Timeframe = DEFAULT_TI
   if (position.frames[wanted]) return wanted;
   if (position.frames[DEFAULT_TIMEFRAME]) return DEFAULT_TIMEFRAME;
   return TIMEFRAMES.find((tf) => position.frames[tf]) ?? null;
+}
+
+/** What the viewer loads: TradingView's copy when there is one, else ours. */
+export function viewerSource(frame: Frame): string {
+  return frame.remote ?? frame.full;
 }
 
 /* ------------------------------------------------------------------ layout */

@@ -23,6 +23,7 @@ import { Avatar, type Community } from './shared';
 import { isValidHandle, MAX_BIO, MAX_NAME, timeAgo } from './text';
 import { PLANS_ENABLED } from '../lib/billing';
 import '../styles/community.css';
+import { fallBackToDirect } from '../lib/storageUrl';
 
 /**
  * Hidden for launch, not removed: `VITE_JOURNAL=on` puts a Journal button on your
@@ -381,7 +382,7 @@ function MemberView({
     <>
       <section className="cm-card cm-profile">
         <div className="cm-banner">
-          {banner ? <img src={banner} alt="" /> : null}
+          {banner ? <img src={banner} alt="" onError={fallBackToDirect} /> : null}
           {own ? (
             <button type="button" className="cm-banner__change" onClick={() => bannerInput.current?.click()} disabled={busy}>
               {member.bannerPath ? 'Change banner' : 'Add banner'}
@@ -519,7 +520,7 @@ function Rail({ app, stamp }: { app: Community; stamp: number }) {
     <aside className="cm-rail" aria-label="Your profile and suggestions">
       {me ? (
         <section className="cm-card cm-mini">
-          <div className="cm-banner">{banner ? <img src={banner} alt="" /> : null}</div>
+          <div className="cm-banner">{banner ? <img src={banner} alt="" onError={fallBackToDirect} /> : null}</div>
           <div className="cm-mini__body">
             <span className="cm-avatar cm-avatar--medium" aria-hidden="true">
               <Avatar path={me.avatarPath} />

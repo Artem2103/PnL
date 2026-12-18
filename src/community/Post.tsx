@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { imageUrl, type FeedPost, type ReportReason } from './repository';
+import { fallBackToDirect } from '../lib/storageUrl';
 import { timeAgo, tokenize } from './text';
 import {
   BookmarkIcon,
@@ -196,7 +197,7 @@ export function PostItem({
           {post.images.length ? (
             <div className={`cm-images cm-images--${Math.min(post.images.length, 4)}`}>
               {post.images.map((path) => (
-                <img key={path} src={imageUrl(path) ?? ''} alt="" loading="lazy" />
+                <img key={path} src={imageUrl(path) ?? ''} alt="" loading="lazy" onError={fallBackToDirect} />
               ))}
             </div>
           ) : null}

@@ -1,5 +1,6 @@
 import { Silhouette } from '../components/ProfileMenu';
 import { imageUrl, type CommunityRepository, type Member } from './repository';
+import { fallBackToDirect } from '../lib/storageUrl';
 
 /** What every part of the community needs from the page around it. */
 export interface Community {
@@ -16,5 +17,5 @@ export interface Community {
 
 export function Avatar({ path }: { path: string | null }) {
   const url = imageUrl(path);
-  return url ? <img src={url} alt="" /> : <Silhouette />;
+  return url ? <img src={url} alt="" onError={fallBackToDirect} /> : <Silhouette />;
 }

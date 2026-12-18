@@ -18,6 +18,8 @@ import { isSupabaseConfigured, requireSupabase } from '../lib/supabase';
 import { isNotInstalled } from '../community/repository';
 import { SIZE_WIDTHS, TIMEFRAMES, type Category, type Frame, type Position, type Timeframe } from './model';
 import { sizedCopies } from './resample';
+import { chartImageUrl } from './links';
+import { directPublicUrl, storageUrl } from '../lib/storageUrl';
 
 const BUCKET = 'boards';
 /** The long edge of the separate thumbnails rows saved before 2026-11-23 have. New rows don't get one. */
@@ -60,8 +62,9 @@ function fail(what: string, error: { message: string; code?: string }): never {
   throw Object.assign(new Error(`${what}: ${error.message}`), { code: error.code });
 }
 
+/** Where the browser loads a stored picture: through Vercel's CDN on the live site (see `lib/storageUrl.ts`). */
 function publicUrl(path: string): string {
-  return requireSupabase().storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  return storageUrl(BUCKET, path);
 }
 
 function cleanFrames(value: unknown): RawPosition['frames'] {
@@ -114,6 +117,18 @@ export async function loadBoard(): Promise<BoardSource> {
   return { kind: 'remote', raw };
 }
 
+/**
+ * TradingView's own address for a frame's original, when it was pasted from a
+ * TradingView snapshot link. That file is byte for byte what we stored, and it is
+ * served from TradingView's host, so showing it costs no Supabase egress. FX Replay
+ * links are left out: their picture would come through our own function.
+ */
+export function tradingViewImage(source: string | undefined): string | null {
+  if (!source) return null;
+  const image = chartImageUrl(source);
+  return image && image.startsWith('https://s3.tradingview.com/') ? image : null;
+}
+
 /** What the canvas draws. Positions with no screenshot yet are left off. */
 export function toBoard(raw: RawCategory[]): Category[] {
   return raw.map((c) => ({
@@ -134,9 +149,11 @@ export function toBoard(raw: RawCategory[]): Category[] {
               : s.thumb === s.path
                 ? undefined
                 : Math.round(s.w * Math.min(1, THUMB_EDGE / Math.max(s.w, s.h)));
+            const remote = tradingViewImage(s.source);
             frames[tf] = {
               thumb: publicUrl(s.thumb),
               full: publicUrl(s.path),
+              ...(remote ? { remote } : {}),
               w: s.w,
               h: s.h,
               ...(thumbWidth ? { thumbWidth } : {}),
@@ -362,7 +379,7 @@ export async function fillMissingSizes(raw: RawCategory[]): Promise<number> {
     for (const tf of TIMEFRAMES) {
       const frame = position.frames[tf];
       if (!frame || frame.sizes) continue;
-      const response = await fetch(publicUrl(frame.path));
+      const response = await fetch(directPublicUrl(BUCKET, frame.path));
       if (!response.ok) continue;
       const copies = await sizedCopies(await response.blob(), SIZE_WIDTHS);
       const base = frame.path.replace(/\.[a-z]+$/i, '');

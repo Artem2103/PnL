@@ -31,6 +31,7 @@ import {
   type PlacedPosition,
   type View,
 } from './model';
+import { fallBackToDirect } from '../lib/storageUrl';
 
 /**
  * The board: one layer moved and scaled as a whole. Positions are fixed in it;
@@ -701,6 +702,7 @@ const Positions = memo(function Positions({ items, resolution }: { items: Placed
               loading="lazy"
               decoding="async"
               onLoad={(event) => downloaded.add(event.currentTarget.getAttribute('src') ?? '')}
+              onError={fallBackToDirect}
             />
           </div>
         );

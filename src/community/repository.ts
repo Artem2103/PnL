@@ -5,6 +5,7 @@
  */
 
 import { isSupabaseConfigured, requireSupabase } from '../lib/supabase';
+import { storageUrl } from '../lib/storageUrl';
 import { handleFrom, tagsIn } from './text';
 
 export interface Member {
@@ -108,7 +109,8 @@ const BUCKET = 'community';
 export function imageUrl(path: string | null): string | null {
   if (!path) return null;
   if (path.startsWith('data:')) return path;
-  return isSupabaseConfigured ? requireSupabase().storage.from(BUCKET).getPublicUrl(path).data.publicUrl : null;
+  // Through Vercel's CDN on the live site, so Supabase isn't asked once per member (see lib/storageUrl.ts).
+  return isSupabaseConfigured ? storageUrl(BUCKET, path) : null;
 }
 
 /** The tables are missing: `supabase/schema.sql` has not been run. */

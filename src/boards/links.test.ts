@@ -30,3 +30,16 @@ describe('chartImageUrl', () => {
     expect(chartImageUrl('not a link')).toBeNull();
   });
 });
+
+describe('tradingViewImage (viewer source, no Supabase egress)', () => {
+  it('maps a TradingView snapshot link to its image on s3.tradingview.com', async () => {
+    const { tradingViewImage } = await import('./repository');
+    expect(tradingViewImage('https://www.tradingview.com/x/e7Qpaqln/')).toBe('https://s3.tradingview.com/snapshots/e/e7Qpaqln.png');
+  });
+  it('leaves FX Replay links, other links and no link to Supabase', async () => {
+    const { tradingViewImage } = await import('./repository');
+    expect(tradingViewImage('https://fxreplay.com/s/36df68fe64')).toBeNull();
+    expect(tradingViewImage('https://t.me/channel/123')).toBeNull();
+    expect(tradingViewImage(undefined)).toBeNull();
+  });
+});

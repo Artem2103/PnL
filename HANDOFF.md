@@ -77,6 +77,7 @@ file easier to read:
 | 2026-11-21 (b) | **code**: the Cards page handle is locked to the account's registered @handle | see **Start here (2026-11-21 b)** |
 | 2026-11-22 | **code**: Supabase Cached Egress over the limit — Boards viewer stopped downloading originals nobody looks at | see **Start here (2026-11-22)** |
 | 2026-11-23 | **code**: Cached Egress, second pass: board copies are real compressed WebP, no duplicate thumbnail upload, zooming stops re-downloading pictures | see **Start here (2026-11-23)** |
+| 2026-12-19 | **code (not committed)**: Cached Egress to ~0 — every bucket picture goes through Vercel's CDN (`/api/img`); the viewer shows TradingView's own copy; review of Gemini's plan | see **Start here (2026-12-19)** |
 
 Everything up to 2026-09-16 is on `main` and deployed. Most of what follows about the render loop and the recorder is
 new in the first pass; **Authentication** and **Persistence** cover the second, **Colour, ink and
@@ -84,6 +85,116 @@ the two picture slots** the third, and **Local mode** and **The scroll trap in t
 the fourth.
 
 ---
+
+## Start here (2026-12-19) — Cached Egress, third pass, and what Gemini suggested
+
+**Status:** code changed in two parts (the viewer → TradingView, then all pictures → Vercel CDN). Tests,
+typecheck and build pass. **Not committed or pushed.** Say "commit" and both go to `main`.
+
+### Part 2 (same day): Cached Egress to nearly 0 — pictures through Vercel's CDN
+
+**Artem asked:** can it drop to nearly zero? **Yes, without a new provider.** Every picture from the
+`boards` and `community` buckets now loads through **`/api/img`**, a Vercel function. Its answer
+carries `Cache-Control: public, max-age=31536000, s-maxage=31536000, immutable`, so **Vercel's CDN
+keeps each file**. Supabase is only asked when a CDN region doesn't have the file yet: about once
+per file per region, plus once more after each deploy (Vercel's cache starts fresh per deployment).
+Every member after that is served by Vercel. Stored paths never change (each upload gets a new
+timestamped or random name), so caching for a year is safe.
+
+Why not Cloudflare R2: `astracards.app` DNS is on Vercel (`ns1.vercel-dns.com`), and an R2 custom
+domain needs the zone on Cloudflare. The `r2.dev` address is rate-limited and "not for production".
+The Vercel route needs no account, no DNS change, no data move and no new upload code.
+
+**Expected Supabase Cached Egress:** the board's total size (a few MB) × the few regions your
+members are in × deploys per month. That's tens of MB a month, not GB. The bytes now count against
+Vercel Hobby instead: 100 GB Fast Data Transfer and 1M Edge Requests a month, and the current
+traffic is about 9 GB and well under 1M requests. Function runs happen only on CDN misses.
+
+| file | what |
+|---|---|
+| `api/img.ts` | `GET /api/img?b=<boards\|community>&p=<path>`. Only those two public buckets, only plain paths (no `..`, `//`, URLs), only PNG/JPEG/WebP answers. So it's not an open proxy, and it reads nothing the public URL didn't already give. A file over 4 MB (the function answer limit) gets a 302 to Supabase. Uses `SUPABASE_URL` or `VITE_SUPABASE_URL`, which Vercel already has (`checkout.ts` uses the same). |
+| `src/lib/storageUrl.ts` | `storageUrl(bucket, path)`: `/api/img?...` in the production build, and the direct Supabase URL in `npm run dev` (no `/api` there). Setting `VITE_IMAGE_PROXY=off` in Vercel switches the proxy off without a code change. `fallBackToDirect` is the `<img onError>` handler: if the function fails, that picture loads from Supabase. |
+| `src/boards/repository.ts` | `publicUrl` → `storageUrl('boards', …)`. The admin-only `fillMissingSizes` still reads Supabase directly. |
+| `src/community/repository.ts` | `imageUrl` → `storageUrl('community', …)` (avatars, banners, post pictures) |
+| `BoardCanvas.tsx`, `PositionViewer.tsx`, `community/shared.tsx`, `Post.tsx`, `CommunityPage.tsx` | `onError` falls back to direct. In the viewer: TradingView → our copy via CDN → Supabase direct. |
+| `tests/api/img.test.ts` | 4 tests: pass-through + cache header, bucket/path refusals (no fetch made), non-image/missing file, >4 MB redirect |
+
+Not routed: the `media` bucket (card uploads, private, signed URLs). It's downloaded once into
+IndexedDB, which is small.
+
+**Check after deploying:** DevTools → Network on Boards. Pictures come from `/api/img?...`. Reload
+in a second browser and the response headers show `x-vercel-cache: HIT`. In Supabase → Usage, the
+daily Cached Egress bars should fall to near zero from the deploy day. If anything breaks, set
+`VITE_IMAGE_PROXY=off` in Vercel and redeploy.
+
+**Verified:** all 426 tests pass (4 new for the function), typecheck (app + api) and build pass.
+**Not verified:** a real request through Vercel's CDN. That only exists once it's deployed.
+
+### My take on Gemini's three points
+
+| Gemini said | In this codebase |
+|---|---|
+| 1. Audit: Storage, an Edge Function scraping OG data, or big PostgREST responses | **Only Storage.** There is no Edge Function and no OG scraping. Database rows don't count towards *Cached* Egress, and the board query is a few KB of JSON anyway. The bytes are the **`boards` bucket pictures**. |
+| 2a. Move thumbnails to Cloudflare R2 | Would work, but it's a second provider, a new upload path and new access rules. **Not needed yet**; see the plan below. |
+| 2b. Serve TradingView's own snapshot image in `<img>` | **Yes, the best idea on the list, and the data was already there.** Each frame pasted from a link keeps `source` (the `tradingview.com/x/…` link), and `s3.tradingview.com/snapshots/…png` can be hotlinked. I checked it: `200`, `Access-Control-Allow-Origin: *`, no referer check, 186 KB for your test snapshot. **Done for the viewer** (below). |
+| 2c. Move an OG proxy to Vercel | Nothing to move. The only proxy is `api/chart-image.ts` (FX Replay), which already runs on Vercel and is used once when an admin pastes a link. |
+| 3. Lazy-load / paginate the previews | **Already done.** Board cards have `loading="lazy"`, and the canvas clips off-screen cards so they don't load. The viewer loads one picture plus one neighbour each side (2026-11-22). |
+
+**Where the egress comes from:** the "50–100 previews" are **not live TradingView previews**. When
+an admin pastes a link, `links.ts` downloads the PNG once and `repository.ts` `setFrame` stores it
+in Supabase: the original plus up to 5 WebP copies. After that every member downloads from Supabase:
+- **Board cards** (`BoardCanvas.tsx` → `pickSource`): small WebP copies, about 20–40 KB each.
+  A first visit zoomed out loads all of them, so roughly 2–5 MB per new browser.
+- **Viewer** (`PositionViewer.tsx`): the **byte-for-byte original PNG**, about 150–200 KB per
+  trade, plus one preloaded neighbour each side. That's the biggest file per trade, about 5–10
+  times a card copy. Anyone who clicks through 20 trades pulls about 4–6 MB.
+- Smaller: `community` bucket (avatars, post pictures; public, cached for a year) and `media`
+  (card uploads, kept in IndexedDB after the first download).
+
+### What changed today
+
+The viewer now loads **TradingView's own copy** of the original when the frame came from a TradingView
+snapshot link. It's the same file, byte for byte, so it looks exactly the same, and it costs
+**zero Supabase egress**. If TradingView's copy fails (the snapshot was deleted, or the host is blocked),
+`onError` switches that `<img>` to our Supabase original. The neighbour preload uses the same address.
+
+| file | change |
+|---|---|
+| `src/boards/model.ts` | `Frame.remote?` and `viewerSource(frame)` (`remote ?? full`) |
+| `src/boards/repository.ts` | `tradingViewImage(source)`; `toBoard` sets `remote` only for `s3.tradingview.com` (FX Replay is left out; it would go through our function) |
+| `src/boards/PositionViewer.tsx` | the `<img>` and preload use `viewerSource`, and `onError` falls back to `full` |
+| `src/boards/links.test.ts` | 2 tests for `tradingViewImage` |
+
+Still from Supabase: viewer pictures pasted from FX Replay, and frames uploaded as files before
+link-only Manage (2026-11-19). Board cards also stay on Supabase on purpose. TradingView only has the
+full-size PNG, which would be about 5× heavier per card **and** softer: the browser's own shrink is
+what blurred wicks before the exact-width copies (2026-11-19 m).
+
+### Plan, in order
+
+1. **Commit + deploy this** (say "commit"). Expected effect: the viewer, the largest part of the
+   bytes, drops to about zero for TradingView trades.
+2. **Measure for 3–4 days** in Supabase → Usage → Cached Egress (daily bars). With 20–50 users the
+   board cards alone should come to well under 100 MB/day, which is about 3 GB/month at worst.
+3. **Only if it's still too high:** Supabase → Logs Explorer, run this to see which files are pulled most:
+   ```sql
+   select r.path, count(*) as hits
+   from edge_logs
+   cross join unnest(metadata) as m
+   cross join unnest(m.request) as r
+   where r.path like '/storage/v1/object/public/%'
+   group by r.path
+   order by hits desc
+   limit 50
+   ```
+   If `boards/*-w378*` / `-w756*` copies top it, the next step is moving the `boards` bucket to
+   Cloudflare R2 (free egress). It needs an R2 bucket, a small Vercel function that signs admin
+   uploads, and a backfill copy. It's about half a day of work, so do it only if the numbers say so.
+4. Not worth doing: pagination (the canvas already loads only what's on screen) and lowering card quality
+   further (0.82 WebP; wicks get smudgy below that).
+
+**Not verified in a browser:** the board is behind the MM password. To check it after deploying, open a trade
+and look at DevTools → Network: the big picture should come from `s3.tradingview.com`, not `supabase.co`.
 
 ## Start here (2026-11-23) — Cached Egress, second pass (board uploads and zoom)
 
