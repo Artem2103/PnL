@@ -77,7 +77,7 @@ file easier to read:
 | 2026-11-21 (b) | **code**: the Cards page handle is locked to the account's registered @handle | see **Start here (2026-11-21 b)** |
 | 2026-11-22 | **code**: Supabase Cached Egress over the limit — Boards viewer stopped downloading originals nobody looks at | see **Start here (2026-11-22)** |
 | 2026-11-23 | **code**: Cached Egress, second pass: board copies are real compressed WebP, no duplicate thumbnail upload, zooming stops re-downloading pictures | see **Start here (2026-11-23)** |
-| 2026-12-19 | **code (not committed)**: Cached Egress to ~0 — every bucket picture goes through Vercel's CDN (`/api/img`); the viewer shows TradingView's own copy; review of Gemini's plan | see **Start here (2026-12-19)** |
+| 2026-12-19 | **code, pushed `e698c75`**: Cached Egress to ~0 — every bucket picture goes through Vercel's CDN (`/api/img`); the viewer shows TradingView's own copy; review of Gemini's plan | see **Start here (2026-12-19)** |
 
 Everything up to 2026-09-16 is on `main` and deployed. Most of what follows about the render loop and the recorder is
 new in the first pass; **Authentication** and **Persistence** cover the second, **Colour, ink and
@@ -88,8 +88,26 @@ the fourth.
 
 ## Start here (2026-12-19) — Cached Egress, third pass, and what Gemini suggested
 
-**Status:** code changed in two parts (the viewer → TradingView, then all pictures → Vercel CDN). Tests,
-typecheck and build pass. **Not committed or pushed.** Say "commit" and both go to `main`.
+**Status:** committed and pushed as `e698c75`, deployed.
+
+**Tested on the live site (2026-12-19):** the live bundle (`index-BOI64DEk.js`) uses `/api/img`. A real
+community post picture fetched three times through `https://www.astracards.app/api/img?...` returned
+`200`, `image/webp` and real WebP bytes. `X-Vercel-Cache` was **`MISS` on the first request and
+`HIT` on the second and third**, so Vercel's CDN served the repeats and Supabase was asked only once.
+A bad path returns `400`.
+
+**What Artem checks (the egress number itself):**
+1. **Today:** open Boards and Community in Chrome, then F12 → Network → filter `img`. Pictures should
+   come from `/api/img?...`, none from `supabase.co`. The TradingView viewer pictures come from
+   `s3.tradingview.com`. Click a picture and look at Response Headers → `x-vercel-cache`:
+   `HIT` after the first visit anywhere in your region.
+2. **In 1–2 days:** Supabase → project → Usage (or Organization → Usage) → **Cached Egress**, daily
+   view. The bars from 2026-12-20 on should be a few MB a day, against ~300 MB before. The deploy day
+   (12-19) is mixed.
+3. **Vercel → project → Usage:** Fast Data Transfer and Edge Requests go up. That's where the
+   bytes moved, and it's well inside Hobby's 100 GB / 1M.
+4. If a picture is ever broken: Vercel → Settings → Environment Variables → `VITE_IMAGE_PROXY` = `off`,
+   then redeploy. Pictures go back to loading straight from Supabase.
 
 ### Part 2 (same day): Cached Egress to nearly 0 — pictures through Vercel's CDN
 
