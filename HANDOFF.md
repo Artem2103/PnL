@@ -120,9 +120,8 @@ vercel.com/pricing and /docs/plans/hobby on 2026-12-19. The usage column is my e
 **Over the limit on Hobby:** no charge, but the feature is blocked until 30 days pass. That could take
 the whole site down, not just pictures, so watch it. Vercel → project → **Usage** shows each meter.
 If one of them passes ~50%, set `VITE_IMAGE_PROXY=off` and redeploy, and pictures go back to
-Supabase. **Note:** Vercel's terms allow Hobby for non-commercial use only. The site takes payments
-(`api/checkout.ts`), so Pro ($20/month, 1 TB transfer) is the plan that fits anyway. That was true
-before this change.
+Supabase. (Payments are switched off: `VITE_PLANS` is off, so the code in `api/checkout.ts` is unused and
+the site isn't commercial. Hobby is fine. If plans are ever switched on, Vercel's terms want Pro.)
 
 **What Artem checks (the egress number itself):**
 1. **Today:** open Boards and Community in Chrome, then F12 → Network → filter `img`. Pictures should
