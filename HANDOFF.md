@@ -96,6 +96,17 @@ community post picture fetched three times through `https://www.astracards.app/a
 `HIT` on the second and third**, so Vercel's CDN served the repeats and Supabase was asked only once.
 A bad path returns `400`.
 
+**Boards checked in Artem's Chrome (2026-12-19), signed in, no password typed:**
+- Board: **91 pictures, all from `/api/img`, 0 from Supabase Storage.** The only Supabase requests
+  were database calls (`board_categories`, `board_positions`, `media`, two `rpc`).
+- Vercel cache: the first check of 5 board copies showed 1 `HIT` and 4 `MISS` (the CDN hadn't seen
+  them yet). Re-checked a moment later: **5/5 `HIT`.**
+- Viewer, stepping through 9 trades: TradingView trades loaded from **`s3.tradingview.com`**
+  (a 3362×1990 original, looks right; screenshot in `Desktop\egress-check\`). The others came through
+  `/api/img`. No direct Supabase picture downloads anywhere.
+- The data: 125 stored pictures. **61 from TradingView links** (the viewer shows TradingView's copy),
+  34 from FX Replay and 30 with no link (both through the Vercel CDN).
+
 **What Artem checks (the egress number itself):**
 1. **Today:** open Boards and Community in Chrome, then F12 → Network → filter `img`. Pictures should
    come from `/api/img?...`, none from `supabase.co`. The TradingView viewer pictures come from
