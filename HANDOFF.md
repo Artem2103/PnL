@@ -106,6 +106,14 @@ A bad path returns `400`.
    (12-19) is mixed.
 3. **Vercel → project → Usage:** Fast Data Transfer and Edge Requests go up. That's where the
    bytes moved, and it's well inside Hobby's 100 GB / 1M.
+**Quick check without reading the Network tab:** on Boards (open a trade too), press F12 → Console,
+paste this and press Enter. It counts where every loaded picture came from and reads Vercel's cache
+status for the `/api/img` ones:
+   ```js
+   (async()=>{const e=performance.getEntriesByType('resource').filter(r=>r.initiatorType==='img'||/\.(png|webp|jpe?g)|api\/img/.test(r.name));const by={};e.forEach(r=>{const h=r.name.includes('/api/img')?'/api/img (Vercel CDN)':new URL(r.name).host;by[h]=(by[h]||0)+1});console.table(by);const u=e.find(r=>r.name.includes('/api/img'));if(u){const x=await fetch(u.name,{cache:'no-store'});console.log('x-vercel-cache:',x.headers.get('x-vercel-cache'))}})()
+   ```
+   Good result: a table with `/api/img (Vercel CDN)` and maybe `s3.tradingview.com`, **no
+   `…supabase.co` row**, and `x-vercel-cache: HIT`.
 4. If a picture is ever broken: Vercel → Settings → Environment Variables → `VITE_IMAGE_PROXY` = `off`,
    then redeploy. Pictures go back to loading straight from Supabase.
 
