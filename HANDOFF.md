@@ -107,6 +107,23 @@ A bad path returns `400`.
 - The data: 125 stored pictures. **61 from TradingView links** (the viewer shows TradingView's copy),
   34 from FX Replay and 30 with no link (both through the Vercel CDN).
 
+**Vercel limits (Artem asked: will we hit them now?).** These are the Hobby (free) amounts per month, from
+vercel.com/pricing and /docs/plans/hobby on 2026-12-19. The usage column is my estimate, not a measurement.
+
+| limit (Hobby, per month) | what uses it now | estimate |
+|---|---|---|
+| Fast Data Transfer **100 GB** | every byte Vercel sends to browsers (site + pictures) | pictures were ~300 MB/day on Supabase, so ≤ ~9 GB. Less now: 61 of 125 viewer originals come from TradingView |
+| CDN Requests **1M** | every request to Vercel, cached or not | ~50 members × ~100–200 picture requests on a *first* visit. The browser keeps pictures a year, so repeat visits send ~0. Roughly 100–300k |
+| Fast Origin Transfer **10 GB** | function answers on CDN **misses** only | one copy per file per region, mostly new files; tens of MB |
+| Function Invocations **1M**, Active CPU **4 h** | misses only ("If the function response is cached, it will not run") | a few thousand; each run is a fetch and a copy, milliseconds of CPU |
+
+**Over the limit on Hobby:** no charge, but the feature is blocked until 30 days pass. That could take
+the whole site down, not just pictures, so watch it. Vercel → project → **Usage** shows each meter.
+If one of them passes ~50%, set `VITE_IMAGE_PROXY=off` and redeploy, and pictures go back to
+Supabase. **Note:** Vercel's terms allow Hobby for non-commercial use only. The site takes payments
+(`api/checkout.ts`), so Pro ($20/month, 1 TB transfer) is the plan that fits anyway. That was true
+before this change.
+
 **What Artem checks (the egress number itself):**
 1. **Today:** open Boards and Community in Chrome, then F12 → Network → filter `img`. Pictures should
    come from `/api/img?...`, none from `supabase.co`. The TradingView viewer pictures come from
