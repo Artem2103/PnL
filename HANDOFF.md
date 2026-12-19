@@ -125,6 +125,17 @@ Runtime Cache on Hobby is free: 1M reads and 200K writes a month, in 8 KB units.
 reads at today's traffic. Over it there is no charge; the cache pauses and pictures come from Supabase again.
 It can also drop rarely used files, so expect a few MB a day, not exactly 0.
 
+### Live check (2026-12-19, after `f9e2c86`)
+
+On Boards in Artem's Chrome, 6 pictures, each asked 3 times with a throwaway `&t=` so Vercel's CDN always
+missed: every first answer was `X-Picture-From: storage`, and 11 of the 12 repeats were `cache` (one second request still said `storage`). All `200`, same size. The board
+itself loaded with no picture straight from Supabase.
+
+**Next check (Artem comes back in 1-2 days):** Supabase -> organization Apps -> Usage -> Cached Egress, the
+**daily bars for 20 and 21 December** (days are UTC), and whether the 23 December banner is gone. If a bar is
+still high: Logs -> Explorer, group Storage GETs by `request.headers.user_agent` (`node` = our function,
+`Mozilla` = a browser going direct).
+
 ### After deploying
 
 1. Open the same picture address in two regions, or after a redeploy: `X-Picture-From` should say `cache`.
