@@ -702,7 +702,12 @@ const Positions = memo(function Positions({ items, resolution }: { items: Placed
               loading="lazy"
               decoding="async"
               onLoad={(event) => downloaded.add(event.currentTarget.getAttribute('src') ?? '')}
-              onError={fallBackToDirect}
+              onError={(event) => {
+                // TradingView's copy gone or blocked: ours, through the CDN. Ours failing: straight from Supabase.
+                const img = event.currentTarget;
+                if (frame.remote && img.getAttribute('src') === frame.remote) img.src = frame.full;
+                else fallBackToDirect(event);
+              }}
             />
           </div>
         );

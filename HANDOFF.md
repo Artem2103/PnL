@@ -78,6 +78,7 @@ file easier to read:
 | 2026-11-22 | **code**: Supabase Cached Egress over the limit — Boards viewer stopped downloading originals nobody looks at | see **Start here (2026-11-22)** |
 | 2026-11-23 | **code**: Cached Egress, second pass: board copies are real compressed WebP, no duplicate thumbnail upload, zooming stops re-downloading pictures | see **Start here (2026-11-23)** |
 | 2026-12-19 | **code, pushed `e698c75`**: Cached Egress to ~0 — every bucket picture goes through Vercel's CDN (`/api/img`); the viewer shows TradingView's own copy; review of Gemini's plan | see **Start here (2026-12-19)** |
+| 2026-12-19 (b) | **code, pushed**: Cached Egress, fourth pass — measured in the logs: `/api/img` itself was re-asking Supabase; shared Runtime Cache added behind it | see **Start here (2026-12-19 b)** |
 
 Everything up to 2026-09-16 is on `main` and deployed. Most of what follows about the render loop and the recorder is
 new in the first pass; **Authentication** and **Persistence** cover the second, **Colour, ink and
@@ -85,6 +86,51 @@ the two picture slots** the third, and **Local mode** and **The scroll trap in t
 the fourth.
 
 ---
+
+## Start here (2026-12-19 b) — Cached Egress, fourth pass: where it really comes from
+
+**Status:** committed and pushed to `main`; 429 tests + typecheck + build pass.
+
+**Correction to the section below:** "once per file per region" was too optimistic. The proxy alone did not
+bring Cached Egress near zero.
+
+### Measured (Supabase logs, 2026-12-18 18:00 UTC, just after the deploy, to 12-19 14:30 UTC)
+
+| who asked Supabase | MB | why |
+|---|---|---|
+| **our own `/api/img` function** (`node`, Virginia) | **~169** | ~480 files, asked for again and again. Vercel's CDN keeps a separate cache per region and drops files nobody asked for lately; each time, the function went back to Supabase |
+| 2-3 browsers directly | ~21 | short one-off bursts. Most likely tabs opened before the deploy, still running the old code (not proven). A refresh ends it |
+| `community` and `media` (Cards) buckets | **0 seen** | every logged download was the `boards` bucket |
+
+By file: board originals ~89 MB, WebP copies ~50 MB, PNG copies (made in Safari) ~51 MB.
+
+### The limit
+
+- The billing cycle restarted on **7 December**: **2.83 of 5 GB (57%)**. The total never goes down within a
+  cycle; look at the **daily bars**.
+- The yellow banner is about going over earlier. It says projects are restricted from **23 December**
+  *if the organization remains over quota*. Usage shows 0 GB overage now.
+- About 2.17 GB is left until 7 January, so ~114 MB/day. The logs show ~190 MB in ~20 h, so without this fix
+  the cycle would go over around the end of December.
+
+### Change
+
+| file | what |
+|---|---|
+| `api/img.ts` | on a CDN miss, looks in **Vercel's Runtime Cache** before Supabase. It is shared by all regions' misses and survives deploys. Any cache trouble falls through to Supabase. Header `X-Picture-From: cache / storage` shows which one answered. Pictures over 1.4 MB aren't kept there (2 MB item limit) |
+| `package.json` | `@vercel/functions` added (function only, not in the site bundle) |
+| `src/boards/model.ts`, `BoardCanvas.tsx` | zoomed-in cards that need the original take TradingView's copy when there is one; if it fails, ours |
+
+Runtime Cache on Hobby is free: 1M reads and 200K writes a month, in 8 KB units. My estimate is at most ~850K
+reads at today's traffic. Over it there is no charge; the cache pauses and pictures come from Supabase again.
+It can also drop rarely used files, so expect a few MB a day, not exactly 0.
+
+### After deploying
+
+1. Open the same picture address in two regions, or after a redeploy: `X-Picture-From` should say `cache`.
+   **This can only be tested on the live site.**
+2. The deploy day still carries one full fill (~50 MB, estimate). Judge by the first full day after it.
+3. Ask members to refresh open Boards tabs once.
 
 ## Start here (2026-12-19) — Cached Egress, third pass, and what Gemini suggested
 

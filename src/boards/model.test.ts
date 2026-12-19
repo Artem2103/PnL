@@ -114,6 +114,12 @@ describe('canvas copies', () => {
     expect(pickSource(frame, Infinity)).toBe('full');
   });
 
+  it("takes TradingView's copy of the original when there is one, and still our small copies", () => {
+    const linked: Frame = { ...frame, remote: 'tv' };
+    expect(pickSource(linked, Infinity)).toBe('tv');
+    expect(pickSource(linked, IMAGE_WIDTH)).toBe(`w${IMAGE_WIDTH}`);
+  });
+
   it('keeps a copy already downloaded when it is wide enough, instead of fetching a narrower one', () => {
     expect(pickSource(frame, IMAGE_WIDTH, new Set(['w756']))).toBe('w756');
     expect(pickSource(frame, 756, new Set(['w567']))).toBe('w756');

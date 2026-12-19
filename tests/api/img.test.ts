@@ -49,4 +49,37 @@ describe('img proxy', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(`${BASE}/storage/v1/object/public/boards/a/b.png`);
   });
+
+  it('asks Supabase once, then answers from the shared cache', async () => {
+    const store = new Map<string, string>();
+    const cache = {
+      get: async (k: string) => (store.has(k) ? JSON.parse(store.get(k)!) : null),
+      set: async (k: string, v: unknown) => void store.set(k, JSON.stringify(v)),
+    };
+    const up = upstream(() => new Response(WEBP, { headers: { 'Content-Type': 'image/webp' } }));
+    const first = await handleImage(ask('?b=boards&p=a/b.webp'), up.impl, BASE, cache);
+    const second = await handleImage(ask('?b=boards&p=a/b.webp'), up.impl, BASE, cache);
+    expect(up.urls.length).toBe(1);
+    expect([first, second].map((r) => r.headers.get('x-picture-from'))).toEqual(['storage', 'cache']);
+    expect(second.headers.get('content-type')).toBe('image/webp');
+    expect(second.headers.get('cache-control')).toContain('s-maxage=31536000');
+    expect(new Uint8Array(await second.arrayBuffer())).toEqual(WEBP);
+  });
+
+  it('still answers when the shared cache is broken, and never caches a failure', async () => {
+    const broken = {
+      get: async () => { throw new Error('down'); },
+      set: async () => { throw new Error('down'); },
+    };
+    const up = upstream(() => new Response(WEBP, { headers: { 'Content-Type': 'image/webp' } }));
+    expect((await handleImage(ask('?b=boards&p=a/b.webp'), up.impl, BASE, broken)).status).toBe(200);
+
+    let sets = 0;
+    const counting = { get: async () => null, set: async () => void (sets += 1) };
+    const gone = upstream(() => new Response('{}', { status: 404 }));
+    expect((await handleImage(ask('?b=boards&p=a/b.webp'), gone.impl, BASE, counting)).status).toBe(404);
+    const big = upstream(() => new Response(new Uint8Array(1.6 * 1024 * 1024), { headers: { 'Content-Type': 'image/png' } }));
+    expect((await handleImage(ask('?b=boards&p=a/b.png'), big.impl, BASE, counting)).status).toBe(200);
+    expect(sets).toBe(0);
+  });
 });

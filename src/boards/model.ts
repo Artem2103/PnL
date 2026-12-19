@@ -98,7 +98,8 @@ export function pickSource(frame: Frame, resolution: number, have?: ReadonlySet<
   const options = [
     ...(frame.sizes ?? []),
     ...(frame.thumbWidth ? [{ w: frame.thumbWidth, url: frame.thumb }] : []),
-    { w: frame.w, url: frame.full },
+    // TradingView's own copy of the original when there is one: no Supabase egress.
+    { w: frame.w, url: viewerSource(frame) },
   ].sort((a, b) => a.w - b.w);
   const enough = options.filter((o) => o.w >= resolution);
   const held = have ? enough.find((o) => have.has(o.url)) : undefined;
