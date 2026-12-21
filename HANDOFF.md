@@ -79,20 +79,11 @@ file easier to read:
 | 2026-11-23 | **code**: Cached Egress, second pass: board copies are real compressed WebP, no duplicate thumbnail upload, zooming stops re-downloading pictures | see **Start here (2026-11-23)** |
 | 2026-12-19 | **code, pushed `e698c75`**: Cached Egress to ~0 — every bucket picture goes through Vercel's CDN (`/api/img`); the viewer shows TradingView's own copy; review of Gemini's plan | see **Start here (2026-12-19)** |
 | 2026-12-19 (b) | **code, pushed**: Cached Egress, fourth pass — measured in the logs: `/api/img` itself was re-asking Supabase; shared Runtime Cache added behind it | see **Start here (2026-12-19 b)** |
-| 2026-12-22 | **code**: the site is back online: `middleware.ts` (the 402 on every address) deleted | see **Start here (2026-12-22)** |
 
 Everything up to 2026-09-16 is on `main` and deployed. Most of what follows about the render loop and the recorder is
 new in the first pass; **Authentication** and **Persistence** cover the second, **Colour, ink and
 the two picture slots** the third, and **Local mode** and **The scroll trap in the editor shell**
 the fourth.
-
----
-
-## Start here (2026-12-22) — the site is back online
-
-The site answered 402 on every address because of `middleware.ts`, added on purpose in `44d3d0f`.
-That file is now deleted; nothing else changed. `npm run build` passed before the push.
-To take the site offline again, restore it with `git checkout 44d3d0f -- middleware.ts`, commit and push.
 
 ---
 
